@@ -49,6 +49,12 @@ Default mode records audio to a human-readable timestamped file in the recording
 cargo run
 ```
 
+Pass `--quiet` to suppress Whisper's diagnostic output:
+
+```bash
+cargo run -- --quiet
+```
+
 By default, this uses `default_model` from the config file. You can override it by passing a model name:
 
 ```bash

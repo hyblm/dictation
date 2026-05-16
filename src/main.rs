@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, format_description};
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
-const USAGE: &str = "usage: dictation [--file <audio.wav>] [model.gguf|model.bin]";
+const USAGE: &str = "usage: dictation [--quiet] [--file <audio.wav>] [model.gguf|model.bin]";
 const APP_DIR: &str = "dictation";
 const DEFAULT_MODEL: &str = "ggml-tiny.en.bin";
 const WHISPER_SAMPLE_RATE: u32 = 16_000;
@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     };
 
-    let text = transcribe(&model, &wav)?;
+    let text = transcribe(&model, &wav, cli.quiet)?;
     println!("{}", text.trim());
     Ok(())
 }
@@ -42,6 +42,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 struct Cli {
     model: Option<PathBuf>,
     file: Option<PathBuf>,
+    quiet: bool,
 }
 
 impl Cli {
@@ -53,6 +54,7 @@ impl Cli {
             std::process::exit(0);
         }
 
+        let quiet = args.contains("--quiet");
         let file = args.opt_value_from_str("--file")?;
         let model = args.opt_free_from_str()?;
         let remaining = args.finish();
@@ -61,7 +63,7 @@ impl Cli {
             return Err(format!("unexpected argument(s): {:?}\n{USAGE}", remaining).into());
         }
 
-        Ok(Self { model, file })
+        Ok(Self { model, file, quiet })
     }
 }
 
@@ -250,7 +252,12 @@ fn wait_for_keypress() -> Result<(), Box<dyn Error>> {
 fn transcribe(
     model_path: impl AsRef<Path>,
     wav_path: impl AsRef<Path>,
+    quiet: bool,
 ) -> Result<String, Box<dyn Error>> {
+    if quiet {
+        whisper_rs::install_logging_hooks();
+    }
+
     let ctx = WhisperContext::new_with_params(
         model_path.as_ref().to_string_lossy().as_ref(),
         WhisperContextParameters::default(),
