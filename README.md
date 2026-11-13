@@ -63,9 +63,31 @@ cargo run --bin dictation -- ggml-tiny.en.bin
 
 Relative model paths are resolved against the models directory. Absolute paths still work.
 
-Recording continues until you press any key.
+Recording continues until you click Stop or close the Zenity window. If Zenity
+is unavailable, press any key in the terminal to stop instead.
+
+The Whisper model and inference state are prepared in the background while recording.
+After recording stops, transcription reuses both; if preparation has not finished
+yet, it waits for it. This reduces the post-recording wait without changing the model
+or decoding settings.
 
 Audio capture uses `cpal`, then writes a 16 kHz mono 16-bit WAV for Whisper.
+
+### Measure transcription latency
+
+Use a release build and `--timings` to print performance measurements to stderr,
+leaving stdout as just the transcript:
+
+```bash
+cargo run --release --bin dictation -- --quiet --timings
+```
+
+The report includes model loading, inference-state creation, WAV reading/conversion,
+and inference. Recording mode also reports the total time from capture stopping to
+printing the transcript, including resampling/WAV writing and any remaining model
+preparation. Stage durations overlap recording, so they should not be added together
+to estimate the post-Stop wait. With `--file`, no post-Stop total is reported.
+`--timings` works with or without `--quiet`.
 
 ## Cleanup binary
 
