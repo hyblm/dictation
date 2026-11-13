@@ -63,8 +63,29 @@ cargo run --bin dictation -- ggml-tiny.en.bin
 
 Relative model paths are resolved against the models directory. Absolute paths still work.
 
-Recording continues until you click Stop or close the Zenity window. If Zenity
-is unavailable, press any key in the terminal to stop instead.
+Run the same command a second time to finish the current recording and start
+transcription. Bind your compositor shortcut to the installed `dictation` binary:
+the first press starts recording, and the second tells that process to finish.
+There is no cancel action. Further presses during transcription report that it is
+busy instead of opening another microphone stream. Transcribed text is printed to
+the **first process's stdout**, not the second invocation's stdout.
+
+On Linux/Wayland compositors supporting `wlr-layer-shell` (including River and
+Sway), a tiny dark capsule appears at the bottom center of the screen. It contains
+only a microphone-driven waveform: no timer, text or buttons. During transcription,
+the waveform becomes a gentle processing animation. It disappears when the command
+finishes, including on errors.
+
+The indicator is drawn directly into a shared-memory buffer, with no GTK, fonts,
+CSS or GPU renderer. It takes no keyboard focus, is entirely click-through, and
+does not reserve desktop space. If Wayland or layer-shell is unavailable, dictation
+continues without the visual indicator; the same command still stops recording.
+
+Shortcut control uses a private Unix socket under
+`$XDG_RUNTIME_DIR/dictation/session.sock`. `XDG_RUNTIME_DIR` is required in recording
+mode, as it normally is in a Linux desktop session. A process lock covers recording
+and transcription; a stale socket from a crash is recovered on the next launch.
+`--file` remains a separate one-shot operation and does not toggle a live recording.
 
 The Whisper model and inference state are prepared in the background while recording.
 After recording stops, transcription reuses both; if preparation has not finished
@@ -118,4 +139,29 @@ Input WAVs must be 16 kHz, mono, 16-bit PCM. Convert existing audio with:
 
 ```bash
 ffmpeg -i input.mp3 -ar 16000 -ac 1 -sample_fmt s16 dictation.wav
+```
+
+## Code layout and checks
+
+- `src/main.rs` coordinates recording, model preparation, transcription and output.
+- `src/audio.rs` owns microphone capture, mono conversion, resampling and WAV writing.
+- `src/session.rs` owns the process lock, shortcut socket and recording/processing state.
+- `src/indicator.rs` renders that state without participating in recording control.
+- `src/lib.rs` shares directory, config and model-path handling with `src/bin/cleanup.rs`.
+
+Capture starts before scoped background model preparation. Session control and the
+indicator have independent workers so shortcuts remain responsive during inference,
+and a display failure cannot interrupt recording. There is no async runtime.
+
+```bash
+cargo test --all-targets
+cargo clippy --all-targets -- -D warnings
+cargo fmt --all -- --check
+```
+
+The normal tests need neither a microphone nor a model. To also exercise the real
+Wayland indicator (still without capturing audio), run:
+
+```bash
+cargo test --bin dictation wayland_indicator_lifecycle -- --ignored --nocapture
 ```

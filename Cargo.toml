@@ -11,6 +11,8 @@ hound = "3.5.1"
 llama-cpp-2 = { version = "0.1.146", features = ["sampler"] }
 pico-args = "0.5.0"
 serde = { version = "1.0.228", features = ["derive"] }
+smithay-client-toolkit = { version = "0.19.2", default-features = false, features = ["calloop"] }
 time = { version = "0.3.44", features = ["formatting", "local-offset"] }
 toml = "0.9.8"
+wayland-client = "0.31"
 whisper-rs = "0.16.0"

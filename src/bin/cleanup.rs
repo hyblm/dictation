@@ -1,8 +1,8 @@
 use std::error::Error;
-use std::fs;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use dictation::AppDirs;
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
@@ -13,7 +13,6 @@ use pico_args::Arguments;
 use serde::{Deserialize, Serialize};
 
 const USAGE: &str = "usage: cleanup [--model <model.gguf>]";
-const APP_DIR: &str = "dictation";
 const DEFAULT_CLEANUP_MODEL: &str = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf";
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -29,9 +28,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err(format!("unexpected argument(s): {:?}\n{USAGE}", remaining).into());
     }
 
-    ensure_app_dirs()?;
-    let config = load_or_create_config()?;
-    let model = resolve_model_path(
+    let dirs = AppDirs::new()?;
+    let config: Config = dirs.config("cleanup.toml")?;
+    let model = dirs.model_path(
         cli_model
             .as_deref()
             .unwrap_or(&config.default_cleanup_model),
@@ -56,53 +55,6 @@ impl Default for Config {
     }
 }
 
-fn config_dir() -> Result<PathBuf, Box<dyn Error>> {
-    Ok(dirs::config_dir()
-        .ok_or("could not determine XDG config directory")?
-        .join(APP_DIR))
-}
-
-fn config_path() -> Result<PathBuf, Box<dyn Error>> {
-    Ok(config_dir()?.join("cleanup.toml"))
-}
-
-fn data_dir() -> Result<PathBuf, Box<dyn Error>> {
-    Ok(dirs::data_dir()
-        .ok_or("could not determine XDG data directory")?
-        .join(APP_DIR))
-}
-
-fn models_dir() -> Result<PathBuf, Box<dyn Error>> {
-    Ok(data_dir()?.join("models"))
-}
-
-fn ensure_app_dirs() -> Result<(), Box<dyn Error>> {
-    fs::create_dir_all(config_dir()?)?;
-    fs::create_dir_all(models_dir()?)?;
-    Ok(())
-}
-
-fn load_or_create_config() -> Result<Config, Box<dyn Error>> {
-    let path = config_path()?;
-    if !path.exists() {
-        let config = Config::default();
-        fs::write(&path, toml::to_string_pretty(&config)?)?;
-        return Ok(config);
-    }
-
-    Ok(toml::from_str(&fs::read_to_string(path)?)?)
-}
-
-fn resolve_model_path(model: &Path) -> PathBuf {
-    if model.is_absolute() || model.exists() {
-        model.to_path_buf()
-    } else {
-        models_dir()
-            .expect("XDG data directory should be available")
-            .join(model)
-    }
-}
-
 fn cleanup_transcript(text: &str, model_path: PathBuf) -> Result<String, Box<dyn Error>> {
     let backend = LlamaBackend::init()?;
     let model = LlamaModel::load_from_file(&backend, model_path, &LlamaModelParams::default())?;
@@ -119,9 +71,7 @@ fn cleanup_transcript(text: &str, model_path: PathBuf) -> Result<String, Box<dyn
     let mut sampler = LlamaSampler::greedy();
     let mut decoder = encoding_rs::UTF_8.new_decoder();
     let mut cleaned = String::new();
-    let mut n_past = prompt_tokens.len() as i32;
-
-    for _ in 0..256 {
+    for n_past in (prompt_tokens.len() as i32..).take(256) {
         let token = sampler.sample(&context, -1);
         if model.is_eog_token(token) {
             break;
@@ -133,7 +83,6 @@ fn cleanup_transcript(text: &str, model_path: PathBuf) -> Result<String, Box<dyn
         let mut batch = LlamaBatch::new(1, 1);
         batch.add(token, n_past, &[0], true)?;
         context.decode(&mut batch)?;
-        n_past += 1;
     }
 
     Ok(cleaned)
